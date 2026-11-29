@@ -39,6 +39,13 @@ body{background:var(--moss);color:var(--birch);font-family:var(--body);font-size
 #toast{align-self:center;max-width:min(30rem,100%);background:var(--panel);border-radius:10px;padding:9px 14px;font-size:14px;line-height:1.35;text-align:center;
   text-wrap:balance;transition:opacity .3s;opacity:0;margin-bottom:auto;margin-top:10px}
 #toast.on{opacity:1}
+#quest{align-self:flex-start;margin-top:8px;max-width:15rem;gap:2px}
+#qS{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+#qT{font-size:13px;font-weight:700;line-height:1.3}
+#quest.done #qT{color:var(--leaf)}
+#skills{display:grid;gap:5px;justify-items:end}
+.stack{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.pad #train{height:44px;padding:0 16px;border-radius:22px;background:var(--panel);font-size:15px;border:2px solid rgba(241,236,223,.3)}
 .pad{display:flex;justify-content:flex-end;align-items:flex-end;gap:10px}
 .pad button{pointer-events:auto;touch-action:manipulation;font-family:var(--display);font-weight:800;border:0;color:var(--birch);cursor:pointer}
 #sniff{width:58px;height:58px;border-radius:50%;background:var(--panel);font-size:13px;border:2px solid rgba(241,236,223,.3)}
@@ -77,12 +84,18 @@ button:focus-visible{outline:3px solid var(--pond);outline-offset:3px}
       <div id="lvl">Hunt level 1 of 5</div>
       <div id="kits">Kits 0% grown</div>
       <div class="m food" id="rKit"><span>Kits fed</span><i><b id="mKit"></b></i></div>
+      <div id="skills" hidden>
+        <div class="m energy"><span>Pounce</span><i><b id="mSkP"></b></i></div>
+        <div class="m energy"><span>Creep</span><i><b id="mSkS"></b></i></div>
+        <div class="m energy"><span>Track</span><i><b id="mSkT"></b></i></div>
+      </div>
     </div>
   </div>
+  <div class="box" id="quest"><div id="qS">0 stars</div><div id="qT">Quest</div></div>
   <div id="toast" role="status"></div>
   <div class="pad">
     <button id="sniff" type="button">Sniff</button>
-    <button id="act" type="button" hidden>Drink</button>
+    <div class="stack"><button id="train" type="button" hidden>Train kits</button><button id="act" type="button" hidden>Drink</button></div>
     <button id="pounce" type="button">Pounce</button>
   </div>
 </div>
@@ -94,8 +107,9 @@ button:focus-visible{outline:3px solid var(--pond);outline-offset:3px}
       <li><strong>Drag anywhere to move.</strong> A short drag creeps, a long drag runs.</li>
       <li><strong>Creep close to a mouse or rabbit, then Pounce.</strong> Prey start out slow and get warier as your hunt level rises.</li>
       <li><strong>Eat what you catch, or carry it to the den.</strong> Drink at ponds, sleep in the den, and get home before the coyote finds you after dark.</li>
+      <li><strong>Follow the quest in the top corner to earn stars.</strong> At the den, tap Train kits to take the pups out and teach them to hunt.</li>
     </ul>
-    <div class="keys" id="shK">Keyboard: WASD or arrows to move, Shift to creep, Space to pounce, E to act, Q to sniff.</div>
+    <div class="keys" id="shK">Keyboard: WASD or arrows to move, Shift to creep, Space to pounce, E to act, Q to sniff, R to train the kits.</div>
     <div class="btns" id="shB"></div>
   </div>
 </div>
@@ -130,7 +144,7 @@ while(bushes.length<24){const b={x:150+R()*(W-300),y:150+R()*(W-300),n:3,t:0};
   if(!inPond(b.x,b.y,40)&&Math.hypot(b.x-DEN.x,b.y-DEN.y)>150&&trees.every(q=>Math.hypot(b.x-q.x,b.y-q.y)>50))bushes.push(b)}
 
 /* ---------- state ---------- */
-function fresh(){return{day:1,t:.08,food:80,water:75,energy:100,health:100,kitFood:60,growth:0,grown:false,catches:0,x:DEN.x+60,y:DEN.y+50}}
+function fresh(){return{day:1,t:.08,food:80,water:75,energy:100,health:100,kitFood:60,growth:0,grown:false,catches:0,stars:0,qi:0,q:null,sk:{p:0,s:0,t:0},kitCatches:0,x:DEN.x+60,y:DEN.y+50}}
 let S=fresh(),hasSave=false;
 const F={a:-.6,speed:0,walk:0,pounce:null,pcd:0,carry:null,sleep:false,actCd:0};
 let prey=[],C=null,parts=[],playing=false,time=0,sniffT=0,sniffCd=0,scent=[],spawnT=0,saveT=0,hudT=0,warn={};
@@ -144,6 +158,55 @@ function spawnPrey(type,far){for(let i=0;i<30;i++){let x,y;
     prey.push({type,x,y,hx:x,hy:y,tx:x,ty:y,a:rnd()*TAU,wt:rnd()*2,flee:0,react:0,hop:rnd()*9});return}}
 function populate(){prey=[];for(let i=0;i<16;i++)spawnPrey('m',220);for(let i=0;i<8;i++)spawnPrey('r',320)}
 
+/* ---------- quests ---------- */
+const CHAIN=[['Drink at a pond','drink',1],['Catch a mouse','mouse',1],['Carry prey home to the kits','feed',1],['Take the kits out for a lesson','lesson',1],
+  ['Pounce 5 times with the kits watching','kpounce',5],['Eat 4 berries','berry',4],['Catch a rabbit','rabbit',1],['Drink from 3 different ponds','pond',3],['Sleep through a night in the den','night',1]];
+const POOL=[['Catch 3 mice','mouse',3],['Catch 2 rabbits','rabbit',2],['Carry prey home 2 times','feed',2],['Eat 6 berries','berry',6],['Drink from 4 different ponds','pond',4],
+  ['Pounce 8 times with the kits watching','kpounce',8],['Have a kit catch a mouse','kcatch',1],['Catch 5 mice','mouse',5]];
+const KITQ={lesson:1,kpounce:1,kcatch:1};
+const TITLES=[[0,'Newcomer'],[3,'Scout'],[6,'Tracker'],[10,'Hunter'],[15,'Pathfinder'],[22,'Legend of the Hollow']];
+let qFlash=0,qDone='';
+function title(){let t='';for(const[a,b]of TITLES)if((S.stars||0)>=a)t=b;return t}
+function nextQuest(){const prev=S.q&&S.q.t;let c;
+  do{c=S.qi<CHAIN.length?CHAIN[S.qi++]:POOL[Math.floor(rnd()*POOL.length)]}while((S.grown&&KITQ[c[1]])||c[0]===prev);
+  S.q={t:c[0],k:c[1],n:c[2],p:0,seen:[]}}
+function qev(k,id){const q=S.q;if(!q||q.k!==k)return;
+  if(id!==undefined){if(q.seen.indexOf(id)>=0)return;q.seen.push(id)}
+  q.p++;if(q.p<q.n)return;
+  const t0=title();S.stars=(S.stars||0)+1;S.energy=Math.min(100,S.energy+25);S.health=Math.min(100,S.health+15);qDone=q.t;qFlash=4;nextQuest();
+  if(title()!==t0)toast('New title earned: '+title()+'.',5000);save()}
+
+/* ---------- kits ---------- */
+const K=[0,1,2].map(i=>({x:DEN.x,y:DEN.y,a:i*2,walk:0,p:0,pd:0,cd:2+i,mv:false}));
+let kitMode='home'; /* home | out (following the fox) | back (running home) */
+function train(key,amt){if(kitMode!=='out'||S.grown)return;const b=S.sk[key],names={p:'pouncing',s:'creeping',t:'tracking'};S.sk[key]=Math.min(100,b+amt);
+  for(const m of[25,50,75,100])if(b<m&&S.sk[key]>=m)toast(m===100?'The kits have mastered '+names[key]+'.':'The kits are getting better at '+names[key]+'.')}
+function doTrain(){if(!playing||S.grown||F.sleep)return;
+  if(kitMode==='out'){kitMode='back';toast('The kits trot back to the den.');return}
+  if(kitMode==='back'||dist(DEN.x,DEN.y)>140)return;
+  if(darkness(S.t)>.5){toast('Too dark for lessons. Train the kits in daylight.');return}
+  if(S.kitFood<=0){toast('The kits are too hungry to train. Feed them first.');return}
+  kitMode='out';toast('The kits follow you. Pounce, creep and sniff to teach them. Any mouse they catch feeds the den.',6000);qev('lesson')}
+function kitHunt(dt){for(const k of K){k.cd-=dt;if(k.cd>0)continue;k.cd=3+rnd()*3;
+  let best=null,bd=70+S.sk.t*.7;for(const p of prey)if(p.type==='m'){const d=Math.hypot(p.x-k.x,p.y-k.y);if(d<bd){bd=d;best=p}}
+  if(!best)continue;k.p=.4;k.a=Math.atan2(best.y-k.y,best.x-k.x);
+  if(rnd()<(.08+.5*S.sk.p/100)*(.5+.5*S.sk.s/100)){k.x=best.x;k.y=best.y;prey.splice(prey.indexOf(best),1);S.kitFood=Math.min(100,S.kitFood+22);S.kitCatches=(S.kitCatches||0)+1;
+    puff(k.x,k.y,6,'#f1ecdf',30);toast('A kit caught a mouse all by itself!');qev('kcatch')}
+  else if(best.flee<=0){best.flee=2;best.react=.1}}}
+function updateKits(dt,dark){if(S.grown)return;
+  K.forEach((k,i)=>{k.p=Math.max(0,k.p-dt);if(k.pd>0){k.pd-=dt;if(k.pd<=0)k.p=.4}
+    let tx,ty,keep=0,max=235;
+    if(kitMode==='home'){const ka=i*2.1+Math.sin(time*.4+i)*.6,kr=40+8*Math.sin(time*.7+i*2);tx=DEN.x+Math.cos(ka)*kr;ty=DEN.y+Math.sin(ka)*kr;max=70}
+    else if(kitMode==='back'){tx=DEN.x;ty=DEN.y;keep=18}
+    else{const L=i?K[i-1]:S;tx=L.x;ty=L.y;keep=i?26:40}
+    const dx=tx-k.x,dy=ty-k.y,d=Math.hypot(dx,dy);
+    if(d>keep+3){const sp=Math.min(max,(d-keep)*5);k.a=turn(k.a,Math.atan2(dy,dx),Math.min(1,dt*10));k.x+=dx/d*sp*dt;k.y+=dy/d*sp*dt;k.walk+=sp*dt*.16;k.mv=sp>10}else k.mv=false});
+  if(kitMode==='back'&&K.every(k=>Math.hypot(k.x-DEN.x,k.y-DEN.y)<48))kitMode='home';
+  if(kitMode==='out'&&playing){
+    if(dark>.5){kitMode='back';toast('It is getting dark. The kits scamper home to the den.')}
+    else if(S.kitFood<=0){kitMode='back';toast('The kits are too hungry to keep going. They head home.')}
+    else kitHunt(dt)}}
+
 /* ---------- input ---------- */
 const joy={id:null,ox:0,oy:0,x:0,y:0},keys={};
 cv.addEventListener('pointerdown',e=>{if(joy.id!==null)return;const r=cv.getBoundingClientRect();joy.id=e.pointerId;joy.ox=joy.x=e.clientX-r.left;joy.oy=joy.y=e.clientY-r.top;try{cv.setPointerCapture(e.pointerId)}catch(_){}});
@@ -152,12 +215,12 @@ const joyEnd=e=>{if(e.pointerId===joy.id)joy.id=null};
 cv.addEventListener('pointerup',joyEnd);cv.addEventListener('pointercancel',joyEnd);
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;if(!playing)return;
-  if(k===' '){e.preventDefault();doPounce()}else if(k==='e'){doAct()}else if(k==='q'){doSniff()}
+  if(k===' '){e.preventDefault();doPounce()}else if(k==='e'){doAct()}else if(k==='q'){doSniff()}else if(k==='r'){doTrain()}
   else if(k.startsWith('arrow'))e.preventDefault()});
 addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;joy.id=null});
 function press(el,fn){el.addEventListener('pointerdown',e=>{e.preventDefault();fn()})}
-press($('pounce'),()=>doPounce());press($('act'),()=>doAct());press($('sniff'),()=>doSniff());
+press($('pounce'),()=>doPounce());press($('act'),()=>doAct());press($('sniff'),()=>doSniff());press($('train'),()=>doTrain());
 function move(){let x=0,y=0;
   if(keys.a||keys.arrowleft)x-=1;if(keys.d||keys.arrowright)x+=1;if(keys.w||keys.arrowup)y-=1;if(keys.s||keys.arrowdown)y+=1;
   if(x||y){const l=Math.hypot(x,y);return[x/l,y/l,keys.shift?.45:1]}
@@ -177,7 +240,7 @@ function sheet(title,body,buttons,start){$('shT').innerHTML=title;$('shP').textC
     el.addEventListener('click',()=>{$('sheet').hidden=true;$('hud').hidden=false;fn()});b.appendChild(el)});
   $('sheet').hidden=false;$('hud').hidden=true;playing=false}
 function begin(){playing=true;F.sleep=false;toast(S.day===1&&S.growth===0?'Your kits are waiting in the den. Sniff to pick up a scent, then creep in and pounce.':'Back at it. The den is marked at the edge of the screen.',5200)}
-function startSheet(){const btns=hasSave?[['Continue',begin],['New game',()=>{S=fresh();F.carry=null;C=null;populate();save();begin()},true]]:[['Start',begin]];
+function startSheet(){const btns=hasSave?[['Continue',begin],['New game',()=>{S=fresh();nextQuest();kitMode='home';F.carry=null;C=null;populate();save();begin()},true]]:[['Start',begin]];
   sheet('Russet <em>Hollow</em>','You are a red fox with three kits in the den. Keep yourself fed and watered, and bring prey home until the kits are grown.',btns,true)}
 
 /* ---------- actions ---------- */
@@ -189,22 +252,23 @@ function context(){const dd=dist(DEN.x,DEN.y);
 function puff(x,y,n,col,sp){for(let i=0;i<n;i++){const a=rnd()*TAU,v=(sp||40)*(.4+rnd());parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:.5+rnd()*.4,max:.9,col,r:2+rnd()*3})}}
 function doAct(){if(!playing||F.actCd>0||F.pounce)return;const c=context();if(!c)return;F.actCd=.45;
   if(c==='Wake'){F.sleep=false;toast('You stretch and step out of the den.')}
-  else if(c==='Feed kits'){const big=F.carry==='r';S.kitFood=Math.min(100,S.kitFood+(big?75:32));F.carry=null;puff(DEN.x,DEN.y,10,'#f1ecdf',30);
+  else if(c==='Feed kits'){const big=F.carry==='r';S.kitFood=Math.min(100,S.kitFood+(big?75:32));F.carry=null;puff(DEN.x,DEN.y,10,'#f1ecdf',30);qev('feed');
     toast(S.grown?'You cache the catch in the den.':'The kits tumble out and tear into the '+(big?'rabbit.':'mouse.'))}
   else if(c==='Eat'){const big=F.carry==='r';S.food=Math.min(100,S.food+(big?60:28));S.water=Math.min(100,S.water+5);F.carry=null;toast(big?'A whole rabbit. That will hold you for a while.':'A mouse. A decent snack.')}
-  else if(c==='Sleep'){F.sleep=true;S.x=DEN.x;S.y=DEN.y;toast('You curl up in the den. Tap Wake or move to get up.')}
-  else if(c==='Drink'){S.water=Math.min(100,S.water+34);puff(S.x+Math.cos(F.a)*26,S.y+Math.sin(F.a)*26,7,'#bfe6f5',35)}
-  else if(c==='Forage'){const b=nearBush();b.n--;b.t=70;S.food=Math.min(100,S.food+7);S.water=Math.min(100,S.water+3);puff(b.x,b.y,4,'#d2374f',25)}}
+  else if(c==='Sleep'){F.sleep=true;S.x=DEN.x;S.y=DEN.y;if(kitMode==='out')kitMode='back';toast('You curl up in the den. Tap Wake or move to get up.')}
+  else if(c==='Drink'){S.water=Math.min(100,S.water+34);qev('drink');qev('pond',ponds.indexOf(inPond(S.x,S.y,26)));puff(S.x+Math.cos(F.a)*26,S.y+Math.sin(F.a)*26,7,'#bfe6f5',35)}
+  else if(c==='Forage'){const b=nearBush();b.n--;b.t=70;qev('berry');S.food=Math.min(100,S.food+7);S.water=Math.min(100,S.water+3);puff(b.x,b.y,4,'#d2374f',25)}}
 function doPounce(){if(!playing||F.sleep||F.pounce||F.pcd>0)return;
   if(F.carry){toast('Your mouth is full. Eat it or take it to the den.');return}
   const cost=2+2*diff();if(S.energy<cost){toast('Too tired to pounce. Stand still to catch your breath, or sleep in the den.');return}
-  S.energy-=cost;F.pounce={t:0,d:.4,dx:Math.cos(F.a),dy:Math.sin(F.a)};F.pcd=1.1}
+  S.energy-=cost;F.pounce={t:0,d:.4,dx:Math.cos(F.a),dy:Math.sin(F.a)};F.pcd=1.1;
+  if(kitMode==='out'){K.forEach((k,i)=>{k.pd=.15+i*.12});train('p',2.5);qev('kpounce')}}
 function land(){let best=null,bd=48-12*diff();for(const p of prey){const d=dist(p.x,p.y);if(d<bd){bd=d;best=p}}
   puff(S.x,S.y,8,'rgba(60,45,30,.6)',55);
-  if(best){prey.splice(prey.indexOf(best),1);F.carry=best.type;const l0=level();S.catches=(S.catches||0)+1;const what=best.type==='r'?'a rabbit':'a mouse';
+  if(best){prey.splice(prey.indexOf(best),1);F.carry=best.type;const l0=level();S.catches=(S.catches||0)+1;train('p',5);train('s',5);train('t',5);qev(best.type==='r'?'rabbit':'mouse');const what=best.type==='r'?'a rabbit':'a mouse';
     toast(level()>l0?'You caught '+what+'. Hunt level '+(level()+1)+': the prey are warier and quicker now.':'You caught '+what+'. Eat it, or carry it home to the kits.',level()>l0?5200:3800)}
   for(const p of prey)if(dist(p.x,p.y)<170&&p.flee<=0){p.flee=2.5+rnd();p.react=.1}}
-function doSniff(){if(!playing||F.sleep||sniffCd>0)return;sniffCd=7;sniffT=5;
+function doSniff(){if(!playing||F.sleep||sniffCd>0)return;sniffCd=7;sniffT=5;train('t',4);
   scent=prey.map(p=>[dist(p.x,p.y),p]).filter(a=>a[0]<1500).sort((a,b)=>a[0]-b[0]).slice(0,3).map(a=>({p:a[1],col:'#ffc04d'}));
   if(S.water<65){let bp=null,bd=1e9;for(const p of ponds){const d=dist(p.x,p.y);if(d<bd){bd=d;bp=p}}scent.push({p:bp,col:'#7fd0f0',fixed:true})}
   toast(scent.length?'Amber trails lead to prey'+(S.water<65?', blue to water.':'.'):'Nothing on the wind here.',2600)}
@@ -214,12 +278,13 @@ function darkness(t){return t<.04?.5-t/.08:t<.62?0:t<.72?(t-.62)/.1:t<.96?1:1-(t
 function phase(t){return t<.04?'Dawn':t<.3?'Morning':t<.5?'Midday':t<.62?'Afternoon':t<.72?'Dusk':'Night'}
 function turn(a,b,k){let d=((b-a+Math.PI)%TAU+TAU)%TAU-Math.PI;return a+d*k}
 function collide(o,pad){for(const t of trees){const dx=o.x-t.x,dy=o.y-t.y,d=Math.hypot(dx,dy),m=t.r+pad;if(d<m&&d>0){o.x=t.x+dx/d*m;o.y=t.y+dy/d*m}}}
-function update(dt){time+=dt;
+function update(dt){time+=dt;qFlash=Math.max(0,qFlash-dt);
   for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.92;p.vy*=.92;if(p.life<=0)parts.splice(i,1)}
   const dark=darkness(S.t);
+  updateKits(dt,dark);
   if(playing){
     const ts=F.sleep?12:1,gdt=dt*ts,D=diff(),k=(F.sleep?3:1)*(.5+.5*D);
-    S.t+=gdt/DAY;if(S.t>=1){S.t-=1;S.day++;if(!F.sleep)toast('Day '+S.day+' begins.')}
+    S.t+=gdt/DAY;if(S.t>=1){S.t-=1;S.day++;if(F.sleep)qev('night');if(!F.sleep)toast('Day '+S.day+' begins.')}
     S.food=Math.max(0,S.food-100/300*dt*k);S.water=Math.max(0,S.water-100/250*dt*k);
     if(!S.grown){S.kitFood=Math.max(0,S.kitFood-100/((1.8-.6*D)*DAY)*gdt);if(S.kitFood>0)S.growth=Math.min(100,S.growth+100/(4.5*DAY)*gdt)}
     if(S.food<=0||S.water<=0)S.health-=2.5*dt;else if(S.food>40&&S.water>40)S.health=Math.min(100,S.health+1.5*dt);
@@ -230,7 +295,7 @@ function update(dt){time+=dt;
     else if(F.pounce){const p=F.pounce;p.t+=dt;S.x+=p.dx*330*dt;S.y+=p.dy*330*dt;F.speed=200;if(p.t>=p.d){F.pounce=null;land()}}
     else if(mag>.08){const run=mag>.6;let sp=run?(S.energy>8?200:130):165*mag;if(inPond(S.x,S.y))sp*=.55;
       F.a=turn(F.a,Math.atan2(my,mx),Math.min(1,dt*12));S.x+=Math.cos(F.a)*sp*dt;S.y+=Math.sin(F.a)*sp*dt;F.speed=sp;F.walk+=sp*dt*.09;
-      if(run)S.energy=Math.max(0,S.energy-(.6+.7*D)*dt);else S.energy=Math.min(100,S.energy+.8*dt)}
+      if(run)S.energy=Math.max(0,S.energy-(.6+.7*D)*dt);else{S.energy=Math.min(100,S.energy+.8*dt);train('s',1.5*dt)}}
     else{F.speed=0;S.energy=Math.min(100,S.energy+3*dt)}
     S.energy=Math.max(0,S.energy-100/(DAY*2.6)*dt);
     if(!F.sleep)collide(S,10);
@@ -251,8 +316,8 @@ function update(dt){time+=dt;
     warnOnce('w',S.water<22,'You are thirsty. Sniff to find the nearest pond.');
     warnOnce('k',!S.grown&&S.kitFood<18,'The kits are hungry. Bring prey back to the den.');
     warnOnce('e',S.energy<12&&!F.sleep,'You are worn out. Sleep in the den to recover.');
-    if(!S.grown&&S.growth>=100){S.grown=true;save();sheet('The kits are <em>grown</em>','It took '+S.day+' days. Three young foxes trot out of the hollow to find ground of their own. The woods are still yours to roam.',[['Keep roaming',()=>{playing=true}]])}
-    if(S.health<=0){S.health=0;sheet('You <em>collapsed</em>','You drag yourself back to the den and sleep it off. The kits went hungry while you recovered.',[['Wake up',()=>{S.day++;S.t=.06;S.food=S.water=S.health=55;S.energy=80;S.growth=Math.max(0,S.growth-10);S.x=DEN.x+50;S.y=DEN.y+40;F.carry=null;C=null;F.sleep=false;playing=true;save()}]])}
+    if(!S.grown&&S.growth>=100){S.grown=true;kitMode='home';if(KITQ[S.q.k])nextQuest();save();sheet('The kits are <em>grown</em>','It took '+S.day+' days. Three young foxes trot out of the hollow to find ground of their own'+(S.kitCatches?', with '+S.kitCatches+' catches of their own already behind them':'')+'. The woods are still yours to roam.',[['Keep roaming',()=>{playing=true}]])}
+    if(S.health<=0){S.health=0;sheet('You <em>collapsed</em>','You drag yourself back to the den and sleep it off. The kits went hungry while you recovered.',[['Wake up',()=>{S.day++;S.t=.06;S.food=S.water=S.health=55;S.energy=80;S.growth=Math.max(0,S.growth-10);S.x=DEN.x+50;S.y=DEN.y+40;F.carry=null;C=null;F.sleep=false;kitMode='home';playing=true;save()}]])}
     saveT+=dt;if(saveT>5){saveT=0;save()}
   }
   /* prey */
@@ -274,6 +339,11 @@ function setBar(id,row,v){$(id).style.width=Math.max(0,Math.min(100,v))+'%';$(ro
 function hud(){setBar('mFood','rFood',S.food);setBar('mWater','rWater',S.water);setBar('mEnergy','rEnergy',S.energy);setBar('mHealth','rHealth',S.health);
   $('day').textContent='Day '+S.day+' · '+phase(S.t);
   $('lvl').textContent='Hunt level '+(level()+1)+' of 5';
+  $('qS').textContent=(S.stars||0)+(S.stars===1?' star · ':' stars · ')+title();
+  $('qT').textContent=qFlash>0?'Done: '+qDone+'. +1 star':S.q.t+(S.q.n>1?' ('+S.q.p+'/'+S.q.n+')':'');$('quest').classList.toggle('done',qFlash>0);
+  const dd=dist(DEN.x,DEN.y),tb=$('train'),tl=kitMode==='out'?'Kits home':'Train kits';
+  tb.hidden=!(playing&&!S.grown&&!F.sleep&&(kitMode==='out'||(kitMode==='home'&&dd<130)));if(tb.textContent!==tl)tb.textContent=tl;
+  $('skills').hidden=S.grown||(kitMode==='home'&&dd>=140);$('mSkP').style.width=S.sk.p+'%';$('mSkS').style.width=S.sk.s+'%';$('mSkT').style.width=S.sk.t+'%';
   $('kits').textContent=S.grown?'Kits grown and gone':'Kits '+Math.floor(S.growth)+'% grown';$('rKit').hidden=S.grown;if(!S.grown)setBar('mKit','rKit',S.kitFood);
   const c=playing?context():null,a=$('act');a.hidden=!c;if(c&&a.textContent!==c)a.textContent=c;
   $('pounce').classList.toggle('off',!!F.carry||F.pcd>0||F.sleep);$('sniff').classList.toggle('off',sniffCd>0||F.sleep)}
@@ -319,13 +389,12 @@ function draw(){const dark=darkness(S.t),cx=S.x,cy=S.y;
   /* den */
   g.fillStyle='#6f5338';ell(DEN.x,DEN.y,58,44);g.fillStyle='#836446';ell(DEN.x-4,DEN.y-5,46,33);g.fillStyle='#1d140d';ell(DEN.x,DEN.y,22,15);
   g.fillStyle='#9a968c';ell(DEN.x-44,DEN.y+22,9,7);ell(DEN.x+40,DEN.y-28,7,6);
-  if(!S.grown&&dark<.6&&!F.sleep){const ks=.34+.36*S.growth/100;for(let i=0;i<3;i++){const ka=i*2.1+Math.sin(time*.4+i)*.6,kr=40+8*Math.sin(time*.7+i*2);
-    canid(DEN.x+Math.cos(ka)*kr,DEN.y+Math.sin(ka)*kr,ka+1.6+Math.sin(time*.9+i),ks,KITC,time*6+i,true,0)}}
   for(const b of bushes)if(vis(b.x,b.y,30)){g.fillStyle='#2b5630';ell(b.x-8,b.y+3,15,13);ell(b.x+9,b.y+2,14,12);g.fillStyle='#35693a';ell(b.x,b.y-5,16,13);
     g.fillStyle='#d2374f';for(let i=0;i<b.n;i++)ell(b.x-9+i*9,b.y-2+(i%2)*6,3.4,3.4)}
   for(const t of trees)if(vis(t.x,t.y,t.c)){g.fillStyle='rgba(0,0,0,.16)';ell(t.x+10,t.y+12,t.c*.9,t.c*.8);g.fillStyle='#4a3524';ell(t.x,t.y,t.r,t.r)}
   for(const p of prey)if(vis(p.x,p.y,20))drawPrey(p);
   if(C&&vis(C.x,C.y,60))canid(C.x,C.y,C.a,1.35,COYC,C.walk,true,0);
+  if(!S.grown&&!(kitMode==='home'&&(dark>=.6||F.sleep))){const ks=.34+.36*S.growth/100;for(const k of K)canid(k.x,k.y,k.a,ks,KITC,k.walk,k.mv,k.p>0?Math.sin(Math.PI*(1-k.p/.4)):0)}
   if(!F.sleep){const lift=F.pounce?Math.sin(Math.PI*F.pounce.t/F.pounce.d):0;canid(S.x,S.y,F.a,1,FOXC,F.walk,F.speed>0,lift,F.carry)}
   for(const p of parts){g.globalAlpha=Math.max(0,p.life/p.max);g.fillStyle=p.col;ell(p.x,p.y,p.r,p.r)}g.globalAlpha=1;
   for(const t of trees)if(vis(t.x,t.y,t.c)){const under=Math.hypot(t.x-S.x,t.y-S.y)<t.c;g.globalAlpha=under?.4:.93;const c=CAN[t.k],s=Math.sin(time*.8+t.o)*1.5;
@@ -349,7 +418,7 @@ function draw(){const dark=darkness(S.t),cx=S.x,cy=S.y;
 /* ---------- boot ---------- */
 let last=0;
 function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;if(cv.clientWidth!==VW||cv.clientHeight!==VH)resize();update(dt);draw();requestAnimationFrame(frame)}
-function start(data){if(data&&data.game){S=Object.assign(fresh(),data.game);hasSave=true}else load();populate();hud();startSheet();requestAnimationFrame(frame)}
+function start(data){if(data&&data.game){S=Object.assign(fresh(),data.game);hasSave=true}else load();if(!S.q)nextQuest();if(!S.sk)S.sk={p:0,s:0,t:0};populate();hud();startSheet();requestAnimationFrame(frame)}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)save()});
 const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)try{hot.snapshot(()=>({game:S}))}catch(e){}
