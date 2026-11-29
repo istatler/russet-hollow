@@ -34,7 +34,7 @@ body{background:var(--moss);color:var(--birch);font-family:var(--body);font-size
 .m.low{color:var(--berry)} .m.low b{background:var(--berry)}
 .right{text-align:right;justify-items:end}
 #day{font-family:var(--display);font-weight:800;font-size:17px;line-height:1.1}
-#kits{font-size:12px;color:var(--dim);font-weight:700}
+#kits,#lvl{font-size:12px;color:var(--dim);font-weight:700}
 .right .m{grid-template-columns:auto 70px}
 #toast{align-self:center;max-width:min(30rem,100%);background:var(--panel);border-radius:10px;padding:9px 14px;font-size:14px;line-height:1.35;text-align:center;
   text-wrap:balance;transition:opacity .3s;opacity:0;margin-bottom:auto;margin-top:10px}
@@ -74,6 +74,7 @@ button:focus-visible{outline:3px solid var(--pond);outline-offset:3px}
     </div>
     <div class="box right">
       <div id="day">Day 1</div>
+      <div id="lvl">Hunt level 1 of 5</div>
       <div id="kits">Kits 0% grown</div>
       <div class="m food" id="rKit"><span>Kits fed</span><i><b id="mKit"></b></i></div>
     </div>
@@ -91,7 +92,7 @@ button:focus-visible{outline:3px solid var(--pond);outline-offset:3px}
     <p id="shP">You are a red fox with three kits in the den. Keep yourself fed and watered, and bring prey home until the kits are grown.</p>
     <ul id="shL">
       <li><strong>Drag anywhere to move.</strong> A short drag creeps, a long drag runs.</li>
-      <li><strong>Creep close to a mouse or rabbit, then Pounce.</strong> Running scares them off early.</li>
+      <li><strong>Creep close to a mouse or rabbit, then Pounce.</strong> Prey start out slow and get warier as your hunt level rises.</li>
       <li><strong>Eat what you catch, or carry it to the den.</strong> Drink at ponds, sleep in the den, and get home before the coyote finds you after dark.</li>
     </ul>
     <div class="keys" id="shK">Keyboard: WASD or arrows to move, Shift to creep, Space to pounce, E to act, Q to sniff.</div>
@@ -129,7 +130,7 @@ while(bushes.length<24){const b={x:150+R()*(W-300),y:150+R()*(W-300),n:3,t:0};
   if(!inPond(b.x,b.y,40)&&Math.hypot(b.x-DEN.x,b.y-DEN.y)>150&&trees.every(q=>Math.hypot(b.x-q.x,b.y-q.y)>50))bushes.push(b)}
 
 /* ---------- state ---------- */
-function fresh(){return{day:1,t:.08,food:80,water:75,energy:100,health:100,kitFood:60,growth:0,grown:false,x:DEN.x+60,y:DEN.y+50}}
+function fresh(){return{day:1,t:.08,food:80,water:75,energy:100,health:100,kitFood:60,growth:0,grown:false,catches:0,x:DEN.x+60,y:DEN.y+50}}
 let S=fresh(),hasSave=false;
 const F={a:-.6,speed:0,walk:0,pounce:null,pcd:0,carry:null,sleep:false,actCd:0};
 let prey=[],C=null,parts=[],playing=false,time=0,sniffT=0,sniffCd=0,scent=[],spawnT=0,saveT=0,hudT=0,warn={};
@@ -163,6 +164,10 @@ function move(){let x=0,y=0;
   if(joy.id!==null){const dx=joy.x-joy.ox,dy=joy.y-joy.oy,l=Math.hypot(dx,dy);if(l>6)return[dx/l,dy/l,Math.min(1,l/60)]}
   return[0,0,0]}
 
+/* Difficulty rises with skill: every 3 catches is a hunt level, 0 (easiest) to 4. */
+function level(){return Math.min(4,Math.floor((S.catches||0)/3))}
+function diff(){return level()/4}
+
 /* ---------- messages ---------- */
 let toastTimer=0;
 function toast(s,ms){const t=$('toast');t.textContent=s;t.classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('on'),ms||3800)}
@@ -192,11 +197,12 @@ function doAct(){if(!playing||F.actCd>0||F.pounce)return;const c=context();if(!c
   else if(c==='Forage'){const b=nearBush();b.n--;b.t=70;S.food=Math.min(100,S.food+7);S.water=Math.min(100,S.water+3);puff(b.x,b.y,4,'#d2374f',25)}}
 function doPounce(){if(!playing||F.sleep||F.pounce||F.pcd>0)return;
   if(F.carry){toast('Your mouth is full. Eat it or take it to the den.');return}
-  if(S.energy<4){toast('Too tired to pounce. Stand still to catch your breath, or sleep in the den.');return}
-  S.energy-=4;F.pounce={t:0,d:.4,dx:Math.cos(F.a),dy:Math.sin(F.a)};F.pcd=1.1}
-function land(){let best=null,bd=36;for(const p of prey){const d=dist(p.x,p.y);if(d<bd){bd=d;best=p}}
+  const cost=2+2*diff();if(S.energy<cost){toast('Too tired to pounce. Stand still to catch your breath, or sleep in the den.');return}
+  S.energy-=cost;F.pounce={t:0,d:.4,dx:Math.cos(F.a),dy:Math.sin(F.a)};F.pcd=1.1}
+function land(){let best=null,bd=48-12*diff();for(const p of prey){const d=dist(p.x,p.y);if(d<bd){bd=d;best=p}}
   puff(S.x,S.y,8,'rgba(60,45,30,.6)',55);
-  if(best){prey.splice(prey.indexOf(best),1);F.carry=best.type;toast(best.type==='r'?'You caught a rabbit. Eat it, or carry it home to the kits.':'You caught a mouse. Eat it, or carry it home to the kits.')}
+  if(best){prey.splice(prey.indexOf(best),1);F.carry=best.type;const l0=level();S.catches=(S.catches||0)+1;const what=best.type==='r'?'a rabbit':'a mouse';
+    toast(level()>l0?'You caught '+what+'. Hunt level '+(level()+1)+': the prey are warier and quicker now.':'You caught '+what+'. Eat it, or carry it home to the kits.',level()>l0?5200:3800)}
   for(const p of prey)if(dist(p.x,p.y)<170&&p.flee<=0){p.flee=2.5+rnd();p.react=.1}}
 function doSniff(){if(!playing||F.sleep||sniffCd>0)return;sniffCd=7;sniffT=5;
   scent=prey.map(p=>[dist(p.x,p.y),p]).filter(a=>a[0]<1500).sort((a,b)=>a[0]-b[0]).slice(0,3).map(a=>({p:a[1],col:'#ffc04d'}));
@@ -212,10 +218,10 @@ function update(dt){time+=dt;
   for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.92;p.vy*=.92;if(p.life<=0)parts.splice(i,1)}
   const dark=darkness(S.t);
   if(playing){
-    const ts=F.sleep?12:1,gdt=dt*ts,k=F.sleep?3:1;
+    const ts=F.sleep?12:1,gdt=dt*ts,D=diff(),k=(F.sleep?3:1)*(.5+.5*D);
     S.t+=gdt/DAY;if(S.t>=1){S.t-=1;S.day++;if(!F.sleep)toast('Day '+S.day+' begins.')}
     S.food=Math.max(0,S.food-100/300*dt*k);S.water=Math.max(0,S.water-100/250*dt*k);
-    if(!S.grown){S.kitFood=Math.max(0,S.kitFood-100/(1.2*DAY)*gdt);if(S.kitFood>0)S.growth=Math.min(100,S.growth+100/(4.5*DAY)*gdt)}
+    if(!S.grown){S.kitFood=Math.max(0,S.kitFood-100/((1.8-.6*D)*DAY)*gdt);if(S.kitFood>0)S.growth=Math.min(100,S.growth+100/(4.5*DAY)*gdt)}
     if(S.food<=0||S.water<=0)S.health-=2.5*dt;else if(S.food>40&&S.water>40)S.health=Math.min(100,S.health+1.5*dt);
     F.pcd=Math.max(0,F.pcd-dt);F.actCd=Math.max(0,F.actCd-dt);sniffCd=Math.max(0,sniffCd-dt);sniffT=Math.max(0,sniffT-dt);
     const[mx,my,mag]=move();
@@ -224,17 +230,17 @@ function update(dt){time+=dt;
     else if(F.pounce){const p=F.pounce;p.t+=dt;S.x+=p.dx*330*dt;S.y+=p.dy*330*dt;F.speed=200;if(p.t>=p.d){F.pounce=null;land()}}
     else if(mag>.08){const run=mag>.6;let sp=run?(S.energy>8?200:130):165*mag;if(inPond(S.x,S.y))sp*=.55;
       F.a=turn(F.a,Math.atan2(my,mx),Math.min(1,dt*12));S.x+=Math.cos(F.a)*sp*dt;S.y+=Math.sin(F.a)*sp*dt;F.speed=sp;F.walk+=sp*dt*.09;
-      if(run)S.energy=Math.max(0,S.energy-1.6*dt)}
-    else{F.speed=0;S.energy=Math.min(100,S.energy+1.5*dt)}
-    S.energy=Math.max(0,S.energy-100/(DAY*1.6)*dt);
+      if(run)S.energy=Math.max(0,S.energy-(.6+.7*D)*dt);else S.energy=Math.min(100,S.energy+.8*dt)}
+    else{F.speed=0;S.energy=Math.min(100,S.energy+3*dt)}
+    S.energy=Math.max(0,S.energy-100/(DAY*2.6)*dt);
     if(!F.sleep)collide(S,10);
     S.x=Math.max(50,Math.min(W-50,S.x));S.y=Math.max(50,Math.min(W-50,S.y));
     for(const b of bushes)if(b.n<3){b.t-=gdt;if(b.t<=0){b.n++;b.t=70}}
     /* coyote */
-    if(!C&&dark>=1&&S.day>=2&&!F.sleep){const a=rnd()*TAU;C={x:Math.max(60,Math.min(W-60,S.x+Math.cos(a)*720)),y:Math.max(60,Math.min(W-60,S.y+Math.sin(a)*720)),a:0,tx:S.x,ty:S.y,wt:0,cd:0,walk:0};
+    if(!C&&dark>=1&&S.day>=3&&!F.sleep){const a=rnd()*TAU;C={x:Math.max(60,Math.min(W-60,S.x+Math.cos(a)*720)),y:Math.max(60,Math.min(W-60,S.y+Math.sin(a)*720)),a:0,tx:S.x,ty:S.y,wt:0,cd:0,walk:0};
       toast('A coyote is out tonight. It cannot follow you into the den.',5000)}
     if(C){const d=dist(C.x,C.y),safe=F.sleep||dist(DEN.x,DEN.y)<80;C.cd=Math.max(0,C.cd-dt);let sp=62;
-      if(d<270&&!safe){C.tx=S.x;C.ty=S.y;sp=178}else{C.wt-=dt;if(C.wt<=0){C.wt=3+rnd()*4;C.tx=C.x+(rnd()-.5)*500;C.ty=C.y+(rnd()-.5)*500}}
+      if(d<270&&!safe){C.tx=S.x;C.ty=S.y;sp=150+28*D}else{C.wt-=dt;if(C.wt<=0){C.wt=3+rnd()*4;C.tx=C.x+(rnd()-.5)*500;C.ty=C.y+(rnd()-.5)*500}}
       const dx=C.tx-C.x,dy=C.ty-C.y,l=Math.hypot(dx,dy);
       if(l>8){C.a=turn(C.a,Math.atan2(dy,dx),Math.min(1,dt*8));C.x+=Math.cos(C.a)*sp*dt;C.y+=Math.sin(C.a)*sp*dt;C.walk+=sp*dt*.08}
       collide(C,14);C.x=Math.max(40,Math.min(W-40,C.x));C.y=Math.max(40,Math.min(W-40,C.y));
@@ -250,11 +256,11 @@ function update(dt){time+=dt;
     saveT+=dt;if(saveT>5){saveT=0;save()}
   }
   /* prey */
-  const fs=F.sleep?-200:F.pounce?200:F.speed;
-  for(const p of prey){const m=p.type==='m',d=dist(p.x,p.y),alert=(m?45:70)+fs*(m?.45:.7);p.hop+=dt;
-    if(playing&&d<alert&&p.flee<=0){p.flee=2.2+rnd();p.react=m?.12:.22}
+  const fs=F.sleep?-200:F.pounce?200:F.speed,PD=diff();
+  for(const p of prey){const m=p.type==='m',d=dist(p.x,p.y),alert=((m?45:70)+fs*(m?.45:.7))*(.55+.45*PD);p.hop+=dt;
+    if(playing&&d<alert&&p.flee<=0){p.flee=2.2+rnd();p.react=m?.38-.26*PD:.55-.33*PD}
     let sp=0,a=p.a;
-    if(p.flee>0){p.flee-=dt;if(p.react>0)p.react-=dt;else{a=Math.atan2(p.y-S.y,p.x-S.x)+Math.sin(p.hop*5)*.35;sp=m?125:235}
+    if(p.flee>0){p.flee-=dt;if(p.react>0)p.react-=dt;else{a=Math.atan2(p.y-S.y,p.x-S.x)+Math.sin(p.hop*5)*.35;sp=m?80+40*PD:140+85*PD}
       if(p.flee<=0){p.hx=p.x;p.hy=p.y;p.tx=p.x;p.ty=p.y;p.wt=1}}
     else{p.wt-=dt;if(p.wt<=0){p.wt=1+rnd()*3.5;const ra=rnd()*TAU,rd=rnd()*(m?70:190);p.tx=p.hx+Math.cos(ra)*rd;p.ty=p.hy+Math.sin(ra)*rd}
       const dx=p.tx-p.x,dy=p.ty-p.y;if(Math.hypot(dx,dy)>5){a=Math.atan2(dy,dx);sp=m?30:44}}
@@ -267,6 +273,7 @@ function update(dt){time+=dt;
 function setBar(id,row,v){$(id).style.width=Math.max(0,Math.min(100,v))+'%';$(row).classList.toggle('low',v<22)}
 function hud(){setBar('mFood','rFood',S.food);setBar('mWater','rWater',S.water);setBar('mEnergy','rEnergy',S.energy);setBar('mHealth','rHealth',S.health);
   $('day').textContent='Day '+S.day+' · '+phase(S.t);
+  $('lvl').textContent='Hunt level '+(level()+1)+' of 5';
   $('kits').textContent=S.grown?'Kits grown and gone':'Kits '+Math.floor(S.growth)+'% grown';$('rKit').hidden=S.grown;if(!S.grown)setBar('mKit','rKit',S.kitFood);
   const c=playing?context():null,a=$('act');a.hidden=!c;if(c&&a.textContent!==c)a.textContent=c;
   $('pounce').classList.toggle('off',!!F.carry||F.pcd>0||F.sleep);$('sniff').classList.toggle('off',sniffCd>0||F.sleep)}
